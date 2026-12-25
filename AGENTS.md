@@ -26,6 +26,8 @@ Every AI model this project calls at runtime, on the server or in the browser, m
 
 ## Commands
 
+The standalone Expo app lives in `mobile/`; run its commands from that directory. The root Next.js app retains its existing checks and deployment.
+
 - `npm run dev` — local dev server.
 - `npm run lint` — secret scan + no hard-coded festivals in app logic.
 - `npm run typecheck` — `tsc --noEmit`.

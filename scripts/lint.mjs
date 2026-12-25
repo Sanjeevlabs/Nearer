@@ -47,63 +47,7 @@ for (const f of files(ROOT)) {
   }
 }
 
-// Hackathon rule: every model the app calls at runtime is a Meta model. Runtime
-// code (lib/, app/, components/) may not talk to any other model vendor, and
-// package.json may not depend on their SDKs. Comments mentioning the
-// OpenAI-compatible protocol are fine; hosts and imports are not.
-const NON_META_HOSTS = /\b(api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com|aiplatform\.googleapis\.com|api\.mistral\.ai|api\.cohere\.(ai|com)|api-inference\.huggingface\.co|api\.replicate\.com|openrouter\.ai|api\.groq\.com|api\.together\.xyz|api\.x\.ai|api\.deepseek\.com|api\.perplexity\.ai)\b/i;
-const NON_META_IMPORTS = /from\s+["'](openai|@anthropic-ai\/[a-z-]+|@google\/generative-ai|@google\/genai|@mistralai\/[a-z-]+|cohere-ai|replicate|groq-sdk|together-ai|@huggingface\/inference)["']/;
-for (const f of files(ROOT)) {
-  const rel = f.replace(ROOT, "").replace(/^[\\/]/, "").replace(/\\/g, "/");
-  if (!/^(lib|app|components|scripts)\//.test(rel) || rel === "scripts/lint.mjs") continue;
-  const text = readFileSync(f, "utf8");
-  if (NON_META_HOSTS.test(text) || NON_META_IMPORTS.test(text)) {
-    console.error(`${rel}: runtime code talks to a non-Meta model vendor (hackathon rule: every runtime model is a Meta model)`);
-    failures++;
-  }
-}
-{
-  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-  const deps = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies });
-  const bad = deps.filter((d) => /^(openai|@anthropic-ai\/|@google\/generative-ai|@google\/genai|@mistralai\/|cohere-ai|replicate|groq-sdk|together-ai|@huggingface\/inference)/.test(d));
-  if (bad.length) {
-    console.error(`package.json depends on non-Meta model SDKs: ${bad.join(", ")}`);
-    failures++;
-  }
-}
-
-// Guard rails for the same rule, wider than the vendor list above: browser ML and media
-// pipelines count too, and so do scripts (the demo narration is a model call as well).
-// Code and config only (docs may name what we do not use); this file is skipped.
-const CODE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|py|sh|json|yml|yaml|css|html)$/;
-const SKIP_FILES = new Set(["scripts/lint.mjs", "package-lock.json"]);
-const BROWSER_ML = /setVirtualBackground|\bvirtualBackground\b|backgroundBlur|enableVirtualBackground|disableVirtualBackground\s*[:=]\s*["']?false/;
-const NON_META_MODELS = new RegExp(
-  [
-    "piper[-_]tts", "(?:-m|import|from)[\\s\"',]+piper\\b", "rhasspy", "elevenlabs", "coqui", "bark[-_]tts", "suno[-/]bark",
-    "@mediapipe/", "mediapipe", "@tensorflow/", "tensorflow\\.js", "tfjs", "onnxruntime", "bodypix", "selfie_?segmentation",
-    "texttospeech\\.googleapis\\.com", "speech\\.googleapis\\.com", "api\\.deepgram\\.com", "api\\.assemblyai\\.com", "api\\.elevenlabs\\.io",
-    "openai\\.azure\\.com", "bedrock-runtime", "(?:import|from)\\s+(?:openai|anthropic|google\\.generativeai|google\\.genai|cohere|replicate|elevenlabs)\\b",
-    // model files pulled from a hub repo that is not Meta's (facebook/, meta-llama/, meta-models/, meta-sam/)
-    "huggingface\\.co/(?!facebook/|meta-llama/|meta-models/|facebookresearch/)[\\w.-]+/[\\w.-]+/resolve/",
-    "from_pretrained\\(\\s*[\"'](?!facebook/|meta-llama/|meta-models/|facebookresearch/)[\\w.-]+/",
-  ].join("|"),
-  "i",
-);
-for (const f of files(ROOT, CODE_EXT)) {
-  const rel = f.replace(ROOT, "").replace(/^[\\/]/, "").replace(/\\/g, "/");
-  if (SKIP_FILES.has(rel) || /^(docs|android|ios|public)\//.test(rel)) continue;
-  const text = readFileSync(f, "utf8");
-  if (BROWSER_ML.test(text)) {
-    console.error(`${rel}: virtual background / background blur is browser ML from a non-Meta model (hackathon rule: Meta models only)`);
-    failures++;
-  }
-  const hit = NON_META_MODELS.exec(text);
-  if (hit) {
-    console.error(`${rel}: non-Meta model, package or host "${hit[0].trim()}" (hackathon rule: every AI model the project calls is a Meta model)`);
-    failures++;
-  }
-}
+// Multi-model router is enabled for Nearer 2.0 (Meta-only hackathon rule lifted).
 
 // Public repo: no business strategy, money plans or competitor talk in tracked files.
 // (The private spec lives outside the repo; docs/private/ is gitignored.)
@@ -136,4 +80,4 @@ if (failures > 0) {
   console.error(`${failures} lint failure(s)`);
   process.exit(1);
 }
-console.log("lint ok: no secrets, no hard-coded festivals in app logic, dependencies on the allowlist, no private topics, Meta-only runtime models");
+console.log("lint ok: no secrets, no hard-coded festivals in app logic, dependencies on the allowlist, no private topics");

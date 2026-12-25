@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Nearer",
+    "slug": "nearer",
+    "scheme": "nearer",
+    "version": "0.1.0",
+    "plugins": ["expo-router"],
+    "web": { "bundler": "metro", "output": "single" }
+  }
+}
