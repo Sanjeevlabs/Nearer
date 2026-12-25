@@ -1,8 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, StyleSheet, TextInput, View } from "react-native";
 import { triageMessage, type TriageResult } from "../../lib/scam-shield";
 import { useNearer } from "../src/state/NearerProvider";
-import { currentScope, roleAccess, scopeKey } from "../src/state/nearerStore";
+import { currentScope, roleAccess, scopeKey, type Language } from "../src/state/nearerStore";
+import { MAX_TRIAGE_TEXT_LENGTH, transcriptInputStatus } from "../src/transcriptInput";
 import { Action, Card, color, layout, Screen, Words } from "../src/ui";
 
 const parcel = "Koi police officer bol raha hai mera parcel pakda gaya hai.";
@@ -47,31 +48,35 @@ function Protector() {
 function PrivateTray() {
   const { state, t } = useNearer();
   const [text, setText] = useState("");
-  const [result, setResult] = useState<TriageResult | null>(null);
-  const [status, setStatus] = useState<"idle" | "checking" | "error">("idle");
+  const [submitted, setSubmitted] = useState<{ text: string } | null>(null);
+  const [review, setReview] = useState<{ language: Language; result: TriageResult | null } | null>(null);
   const [callError, setCallError] = useState(false);
-  const request = useRef(0);
   const ping = currentScope(state).ping;
+  const { language } = state;
+  const inputStatus = transcriptInputStatus(text);
+  const localizedReview = submitted && review?.language === language ? review : null;
+  const result = localizedReview?.result;
+  const checking = !!submitted && !localizedReview;
+  useEffect(() => {
+    if (!submitted) return;
+    let current = true;
+    void triageMessage({ text: submitted.text, language, channel: "text" }).then(
+      result => { if (current) setReview({ language, result }); },
+      () => { if (current) setReview({ language, result: null }); },
+    );
+    return () => { current = false; };
+  }, [submitted, language]);
+
   function edit(value: string) {
-    request.current++;
     setText(value);
-    setResult(null);
-    setStatus("idle");
+    setSubmitted(null);
+    setReview(null);
     setCallError(false);
   }
-  async function check() {
-    if (!text.trim()) return;
-    const run = ++request.current;
-    setStatus("checking");
-    setResult(null);
-    try {
-      const verdict = await triageMessage({ text, language: state.language, channel: "text" });
-      if (request.current !== run) return;
-      setResult(verdict);
-      setStatus("idle");
-    } catch {
-      if (request.current === run) setStatus("error");
-    }
+  function check() {
+    if (inputStatus !== "ready") return;
+    setReview(null);
+    setSubmitted({ text });
   }
   return <>
     <Card>
@@ -82,20 +87,24 @@ function PrivateTray() {
       <TextInput
         accessibilityLabel={t("Message or call transcript", "Message ya call ki likhit baat")}
         placeholder={t("Paste or type here", "Yahaan likhein ya paste karein")}
-        placeholderTextColor={color.muted} value={text} onChangeText={edit} multiline maxLength={4000} autoCorrect={false}
+        placeholderTextColor={color.muted} value={text} onChangeText={edit} multiline autoCorrect={false}
         style={[styles.input, { fontSize: state.large ? 32 : 16 }]}
       />
+      {inputStatus === "too_long" && <Words live="polite" style={{ color: color.danger }}>
+        {t(`This transcript is over ${MAX_TRIAGE_TEXT_LENGTH} characters. Keep the suspicious parts and shorten it before checking.`,
+          `Yeh transcript ${MAX_TRIAGE_TEXT_LENGTH} aksharon se lamba hai. Shak wale hisson ko rakhkar ise chhota karein.`)}
+      </Words>}
       <View style={layout.row}>
         <Action onPress={() => edit(parcel)}>{t("Try a parcel call", "Parcel call ka namoona")}</Action>
         <Action onPress={() => edit(bank)}>{t("Try a bank KYC message", "Bank KYC ka namoona")}</Action>
       </View>
       <View style={layout.row}>
-        <Action primary disabled={!text.trim() || status === "checking"} onPress={() => { void check(); }}>
-          {status === "checking" ? t("Checking…", "Jaanch ho rahi hai…") : t("Check message", "Message jaanchiye")}
+        <Action primary disabled={inputStatus !== "ready" || checking} onPress={check}>
+          {checking ? t("Checking…", "Jaanch ho rahi hai…") : t("Check message", "Message jaanchiye")}
         </Action>
         <Action disabled={!text} onPress={() => edit("")}>{t("Clear private check", "Niji jaanch hataayein")}</Action>
       </View>
-      {status === "error" && <Words live="assertive">{t("We couldn’t complete the check. Try again, and verify independently in the meantime.", "Jaanch poori nahi hui. Dobara koshish karein aur khud bhi pushti karein.")}</Words>}
+      {localizedReview?.result === null && <Words live="assertive">{t("We couldn’t complete the check. Try again, and verify independently in the meantime.", "Jaanch poori nahi hui. Dobara koshish karein aur khud bhi pushti karein.")}</Words>}
     </Card>
     {result && <Card tone={result.risk === "high_risk" ? "danger" : "sage"}>
       <Words kind="heading" heading live="polite">{result.headline}</Words>

@@ -15,6 +15,27 @@ describe("private Check This triage", () => {
     });
   });
 
+  it("keeps the scam warning and clinical disclaimer when medication is the pretext", async () => {
+    const text = "Mom, it’s an emergency. Send money now or I won’t get my next dose.";
+    await expect(triageMessage({ text, language: "en", channel: "call" })).resolves.toMatchObject({
+      risk: "high_risk", routedTier: "tier3", sharedWithFamily: false,
+      steps: expect.arrayContaining([
+        expect.stringContaining("Do not pay"),
+        expect.stringContaining("Ask a qualified clinician or pharmacist."),
+      ]),
+    });
+  });
+
+  it.each([
+    ["hinglish", "Koi police officer\r\n\tbol raha hai mera parcel pakda gaya hai"],
+    ["en", "The bank says my KYC\n\n expires today."],
+  ] as const)("matches multiline %s transcript warnings", async (language, text) => {
+    const multiline = await triageMessage({ text, language, channel: "call" });
+    const singleLine = await triageMessage({ text: text.replace(/\s+/g, " "), language, channel: "call" });
+    expect(multiline).toEqual(singleLine);
+    expect(multiline).toMatchObject({ risk: "high_risk", routedTier: "tier3" });
+  });
+
   it("never labels a check safe or shares it, and rejects empty checks", async () => {
     await expect(triageMessage({ text: "See you soon", language: "en", channel: "sms" })).resolves.toMatchObject({
       risk: "unclear", sharedWithFamily: false, routedTier: "tier0",

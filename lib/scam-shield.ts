@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { executeRoutedTask, riskSchema } from "./ai-router";
+import { executeRoutedTask, MAX_ROUTED_TEXT_LENGTH, riskSchema } from "./ai-router";
 
+export const MAX_TRIAGE_TEXT_LENGTH = MAX_ROUTED_TEXT_LENGTH;
 const inputSchema = z.object({
-  text: z.string().trim().min(1).max(4000),
+  text: z.string().trim().min(1).max(MAX_TRIAGE_TEXT_LENGTH),
   language: z.enum(["en", "hi", "hinglish"]),
   channel: z.enum(["text", "sms", "whatsapp", "call", "voice"]),
 }).strict();
@@ -59,7 +60,9 @@ export async function triageMessage(input: TriageInput): Promise<TriageResult> {
   }
   const risk = review.output.kind === "verdict" ? review.output.risk : "unclear";
   const [headline, guidance] = labels[risk];
-  return resultSchema.parse({ ...common, risk, headline, guidance, steps: labels.steps });
+  const disclaimer = review.output.kind === "verdict" ? review.output.clinicalDisclaimer : undefined;
+  const steps = disclaimer ? [...labels.steps, disclaimer] : labels.steps;
+  return resultSchema.parse({ ...common, risk, headline, guidance, steps });
 }
 
 const pingSchema = z.object({

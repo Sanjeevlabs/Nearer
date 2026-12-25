@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { triageMessage } from "../../lib/scam-shield";
 import { currentScope, initialState, reduceNearer, roleAccess, scopeKey, windowView } from "../src/state/nearerStore";
+import { MAX_TRIAGE_TEXT_LENGTH, transcriptInputStatus } from "../src/transcriptInput";
 
 describe("Phase 1 mobile flows", () => {
   it("views the opposite home and limits review to the sponsor and checking to adults", () => {
@@ -47,5 +48,24 @@ describe("Phase 1 mobile flows", () => {
       .resolves.toMatchObject({ risk: "high_risk", sharedWithFamily: false, routedTier: "tier3" });
     await expect(triageMessage({ text: "Hello", language: "en", channel: "text" })).resolves.toMatchObject({ risk: "unclear", sharedWithFamily: false });
     await expect(triageMessage({ text: "", language: "en", channel: "text" })).rejects.toThrow();
+  });
+
+  it("blocks over-limit transcripts without truncating scam signs at the end", () => {
+    const tail = "Share your OTP now.";
+    const atLimit = "x".repeat(MAX_TRIAGE_TEXT_LENGTH - tail.length) + tail;
+    expect(transcriptInputStatus(atLimit)).toBe("ready");
+    expect(transcriptInputStatus("x" + atLimit)).toBe("too_long");
+    expect(transcriptInputStatus(" \n ")).toBe("empty");
+  });
+
+  it("returns the same private verdict with newly localized guidance after changing language", async () => {
+    const input = { text: "Share your OTP now.", channel: "text" } as const;
+    const english = await triageMessage({ ...input, language: initialState.language });
+    const { language } = reduceNearer(initialState, { type: "language" });
+    const hinglish = await triageMessage({ ...input, language });
+    expect(hinglish).toMatchObject({ risk: english.risk, routedTier: english.routedTier, sharedWithFamily: false });
+    expect(hinglish.headline).toBe("Zyada khatra: ruk kar jaanch karein");
+    expect(hinglish.guidance).not.toBe(english.guidance);
+    expect(hinglish.steps).not.toEqual(english.steps);
   });
 });

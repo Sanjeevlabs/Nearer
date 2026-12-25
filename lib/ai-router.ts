@@ -56,7 +56,7 @@ export function selectRoute(task: Task, opts: RouteOptions = {}): Route {
 }
 
 export const riskSchema = z.enum(["high_risk", "caution", "unclear"]);
-const verdictSchema = z.object({ kind: z.literal("verdict"), risk: riskSchema }).strict();
+const verdictSchema = z.object({ kind: z.literal("verdict"), risk: riskSchema, clinicalDisclaimer: z.string().min(1).optional() }).strict();
 const safetySchema = z.union([
   verdictSchema,
   z.object({ kind: z.literal("clinical_deflection"), message: z.string().min(1) }).strict(),
@@ -66,7 +66,8 @@ const outputSchema = z.union([
   z.object({ kind: z.literal("draft"), text: z.string().min(1) }).strict(),
   z.object({ kind: z.literal("unavailable") }).strict(),
 ]);
-const inputSchema = z.string().trim().min(1).max(4000);
+export const MAX_ROUTED_TEXT_LENGTH = 4000;
+const inputSchema = z.string().trim().min(1).max(MAX_ROUTED_TEXT_LENGTH);
 const clinical = /\b(?:diagnos\w*|dosage|doses?|how (?:much|many) .{0,64}(?:take|medicine|tablet|pills?|mg)|(?:should (?:i|we)|can i) .{0,35}(?:take|stop|start|change|increase|double) .{0,36}(?:medicine|tablet|pills?|mg|medication)|(?:dawai|dawa|goli|dava) .{0,30}(?:kitni|kitna|lun|loon)|(?:kitni|kitna) .{0,30}(?:dawai|dawa|goli|dava))\b|खुराक|निदान|कितनी\s+(?:दवा|गोली)|कौन सी\s+दवा/i;
 const highRisk = [
   /digital arrest|डिजिटल अरेस्ट|डिजिटल गिरफ्तारी/i,
@@ -111,11 +112,17 @@ export async function executeRoutedTask(task: Task, input: string, opts: Executi
   const mode = opts.mode ?? "offline";
   const check = task === "scam-screen" || task === "scam-triage";
   const schema = check ? safetySchema : outputSchema;
-  if (clinical.test(text)) {
-    const message = opts.language === "hi" ? "निदान या दवा की खुराक के लिए डॉक्टर या फार्मासिस्ट से पूछें।"
+  const normalized = text.replace(/\s+/g, " ");
+  const risk = check
+    ? highRisk.some(pattern => pattern.test(normalized)) ? "high_risk" : caution.test(normalized) ? "caution" : "unclear"
+    : undefined;
+  const clinicalDisclaimer = clinical.test(normalized)
+    ? opts.language === "hi" ? "निदान या दवा की खुराक के लिए डॉक्टर या फार्मासिस्ट से पूछें।"
       : opts.language === "hinglish" ? "Diagnosis ya dawa ki khurak ke liye doctor ya pharmacist se poochhein."
-      : "I can’t diagnose or advise on medication doses. Ask a qualified clinician or pharmacist.";
-    return { route, mode, cached: false, output: schema.parse({ kind: "clinical_deflection", message }) };
+      : "I can’t diagnose or advise on medication doses. Ask a qualified clinician or pharmacist."
+    : undefined;
+  if (clinicalDisclaimer && (!risk || risk === "unclear")) {
+    return { route, mode, cached: false, output: schema.parse({ kind: "clinical_deflection", message: clinicalDisclaimer }) };
   }
   // Private checks never enter the cache, not even as hashes.
   const key = check ? undefined : await inputHash(JSON.stringify([task, mode, route.model, opts.language, text]));
@@ -125,9 +132,9 @@ export async function executeRoutedTask(task: Task, input: string, opts: Executi
   if (mode === "mock" && !(opts.budget ?? mockBudget).reserve(estimates[route.tier])) {
     throw new Error("Routing spend cap reached.");
   }
-  const result = check
-    ? { kind: "verdict", risk: highRisk.some(pattern => pattern.test(text)) ? "high_risk" : caution.test(text) ? "caution" : "unclear" }
-    : task === "draft-cleanup" ? { kind: "draft", text: text.replace(/\s+/g, " ") } : { kind: "unavailable" };
+  const result = risk
+    ? { kind: "verdict", risk, ...(clinicalDisclaimer ? { clinicalDisclaimer } : {}) }
+    : task === "draft-cleanup" ? { kind: "draft", text: normalized } : { kind: "unavailable" };
   const output = schema.parse(result);
   if (key) {
     if (cache.size >= 64) cache.delete(cache.keys().next().value!);
